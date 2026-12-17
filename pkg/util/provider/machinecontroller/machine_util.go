@@ -1684,6 +1684,22 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		)
 	}
 
+	if err = c.targetCoreClient.CoreV1().Nodes().Delete(ctx, nodeName, metav1.DeleteOptions{}); err != nil {
+		if !forceDeleteMachine {
+			klog.Errorf("drain failed due to failure setting deletion timestamp on node: %v", err)
+
+			description = fmt.Sprintf("Drain failed due to failure setting deletion timestamp on node - %s. Will retry in next sync. %s", err.Error(), machineutils.InitiateDrain)
+			state = v1alpha1.MachineStateFailed
+
+			updateRetryPeriod, updateErr := c.updateMachineStatusForDrain(ctx, machine, description, state, v1alpha1.MachineOperationDelete)
+			if updateErr != nil {
+				return updateRetryPeriod, updateErr
+			}
+			return machineutils.ShortRetry, err
+		}
+		klog.Warningf("Failed to set deletion timestamp on node: %v. However, since it's a force deletion shall continue deletion of VM.", err)
+	}
+
 	// update node with the machine's phase prior to termination
 	if err = c.UpdateNodeTerminationCondition(ctx, machine); err != nil {
 		if !forceDeleteMachine {
